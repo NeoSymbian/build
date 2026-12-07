@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// neonetprt.h -- NEONET.PRT, ESOCK's KAfInet protocol module over NeoNet (docs hardware/wifi.md W5a): see neonetprt.cpp.
+// neonetprt.h -- NEONET.PRT, ESOCK's KAfInet protocol module (IPv4 and KAfInet6 addresses) over NeoNet (docs
+// hardware/wifi.md W5a, modem.md C10): see neonetprt.cpp.
 #ifndef NEONETPRT_H
 #define NEONETPRT_H
 
@@ -94,8 +95,9 @@ private:
 	TPtr8 iTxPtr;
 	TPtrC8 iTxRest;							// what NEONET hasn't taken yet
 	TInt iTxPos;
-	TNeoNetEndpoint iPeer;					// a datagram's sender, an accepted connection's peer
-	TNeoNetEndpoint iTo;
+	TNeoNetEndpoint6 iPeer;					// a datagram's sender, an accepted connection's peer (either form)
+	TNeoNetEndpoint6 iTo;
+	TBuf8<16> iIp6;							// an IPv6 peer while TcpConnect6 waits
 	};
 
 // KAfInet name resolution over NeoNet's DNS
@@ -129,8 +131,10 @@ private:
 	COp* iOp;
 	TNameRecord* iQuery;
 	TBuf8<256> iName;
-	TBuf8<4> iIp;
-	TBuf8<256> iAnswered;					// the last name answered: a second GetByName for it is "no more"
+	TNeoNetAddr iAddr;
+	TBuf8<256> iAnswered;					// the last name answered and its address: a second GetByName for them is
+	TInetAddr iLast;						// Next()
+	TBool iAnyFamily;						// the query asked for either family: Next() may add the IPv6 address
 	THostName iHostName;
 	};
 

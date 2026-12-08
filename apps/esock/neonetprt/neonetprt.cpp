@@ -1,11 +1,56 @@
 // SPDX-License-Identifier: Apache-2.0
-// neonetprt.cpp -- NEONET.PRT: ESOCK's KAfInet protocol module (TCP, UDP, the host resolver) over NeoNet, the
-// phone's IP stack in NEONET.EXE (docs hardware/wifi.md W5a). No TCPIP6, no NIF: every socket call becomes a NeoNet call
+// neonetprt.cpp -- NEONET.PRT: ESOCK's KAfInet protocol module (TCP, UDP, the host resolver) over NeoNet 1.2, the
+// phone's IP stack in NEONET.EXE (docs hardware/wifi.md W5a, modem.md C10). Addresses are KAfInet or KAfInet6
+// TInetAddrs, as TCPIP6 takes them (P.I.P.S. opens AF_INET6 sockets on KAfInet); an IPv4-mapped one is IPv4, the rest
+// go to NeoNet as 1.2 IPv6 endpoints. No TCPIP6, no NIF: every socket call becomes a NeoNet call
 // through NEONET.DLL, and ESOCK's own connection stack is NEOTIER.DLL's always-up one. The module runs in ESOCK's
 // IP data thread, so nothing here blocks: each waiting NeoNet call is an active object (CNeoOp) whose completion
 // becomes an MSocketNotify up-call. A socket's waiting calls are cancelled by closing its NeoNet socket (NEONET then
 // completes them with KErrCancel).
 #include "neonetprt.h"
+
+// ---- addresses
+// a NeoNet address (4 bytes for IPv4, 16 for ENeoNetV6) as a TInetAddr
+static TInetAddr InetAddr(TUint aFamily, const TUint8* aIp, TUint aPort)
+	{
+	if (aFamily != ENeoNetV6)
+		return TInetAddr(NeoNetIp(TPtrC8(aIp, 4)), aPort);
+	TIp6Addr ip;
+	Mem::Copy(ip.u.iAddr8, aIp, 16);
+	return TInetAddr(ip, aPort);
+	}
+
+// an IPv6 address that isn't IPv4 in IPv6 clothes (TInetAddr::Address() gives those as IPv4)
+static TBool IsIp6(const TInetAddr& aAddr)
+	{
+	return aAddr.Family() == KAfInet6 && !aAddr.IsV4Mapped() && !aAddr.IsV4Compat();
+	}
+
+// aAddr as a NeoNet endpoint: the 1.1 form for IPv4 (any NeoNet takes it), the 1.2 form for IPv6
+static void ToEndpoint(const TInetAddr& aAddr, TDes8& aOut)
+	{
+	if (IsIp6(aAddr))
+		NeoNetEndpoint6(aOut, ENeoNetV6, TPtrC8(aAddr.Ip6Address().u.iAddr8, 16), aAddr.Port());
+	else
+		NeoNetEndpoint(aOut, aAddr.Address(), aAddr.Port());
+	}
+
+// an endpoint NEONET wrote (either form); unspecified if it isn't one
+static TInetAddr FromEndpoint(const TDesC8& aEp)
+	{
+	TUint family = NeoNetEndpointFamily(aEp);
+	return family == ENeoNetAny ? TInetAddr() : InetAddr(family, NeoNetEndpointAddr(aEp).Ptr(), NeoNetEndpointPort(aEp));
+	}
+
+// the cellular link's IPv6 address (STATUS6), if it holds one
+static TBool CellIp6(const RNeoNet& aNet, TInetAddr& aAddr)
+	{
+	TBuf8<KNeoNetStatus6Size> st;
+	if (aNet.Status6(st) != KErrNone || st.Length() < KNeoNetStatus6Size || st[0] != 1 || st[1] != 1)
+		return EFalse;
+	aAddr = InetAddr(ENeoNetV6, st.Ptr() + 4, aAddr.Port());
+	return ETrue;
+	}
 
 // ---- the session
 CNeoSession* CNeoSession::NewL()
@@ -113,13 +158,17 @@ void CNeoSap::Start()
 	StartRecv();
 	}
 
+// an unbound address is the one of the interface the socket uses: the cellular IPv6 address for an IPv6 peer, or no
+// peer on a KAfInet6 socket (only cellular has IPv6), else the active bearer's IPv4 address (STATUS)
 void CNeoSap::LocalName(TSockAddr& aAddr) const
 	{
 	TInetAddr a(iLocal);
-	if (a.Address() == 0 && iSession->iNet.Handle())
+	if (a.IsUnspecified() && iSession->iNet.Handle())
 		{
 		TBuf8<KNeoNetStatusSize> st;
-		if (iSession->iNet.Status(st) == KErrNone && st[1] == ENeoNetUp)
+		if (IsIp6(iRemote) || (iRemote.IsUnspecified() && iLocal.Family() == KAfInet6))
+			CellIp6(iSession->iNet, a);
+		else if (iSession->iNet.Status(st) == KErrNone && st.Length() >= KNeoNetStatusSize && st[1] == ENeoNetUp)
 			a.SetAddress(NeoNetIp(st.Mid(4, 4)));
 		}
 	aAddr = a;
@@ -192,7 +241,13 @@ void CNeoSap::ActiveOpen()
 		iSocket->ConnectComplete();
 		return;
 		}
-	iSession->iNet.TcpConnect(iRemote.Address(), iRemote.Port(), iConnectOp->Status());
+	if (IsIp6(iRemote))
+		{
+		iIp6.Copy(iRemote.Ip6Address().u.iAddr8, 16);
+		iSession->iNet.TcpConnect6(iIp6, iRemote.Port(), iConnectOp->Status());
+		}
+	else
+		iSession->iNet.TcpConnect(iRemote.Address(), iRemote.Port(), iConnectOp->Status());
 	iConnectOp->Go();
 	}
 
@@ -281,7 +336,7 @@ TUint CNeoSap::Write(const TDesC8& aDesc, TUint /*aOptions*/, TSockAddr* aAddr)
 		}
 	TInetAddr to(aAddr ? TInetAddr(*aAddr) : iRemote);
 	iTxPtr.Copy(aDesc.Left(n));
-	NeoNetEndpoint(iTo, to.Address(), to.Port());
+	ToEndpoint(to, iTo);
 	iSession->iNet.SendTo(iId, iTxPtr, iTo, iSendOp->Status());
 	iSendOp->Go();
 	return aDesc.Length();										// a datagram: all or nothing
@@ -330,10 +385,7 @@ void CNeoSap::GetData(TDes8& aDesc, TUint /*aOptions*/, TSockAddr* aAddr)
 		{
 		aDesc.Copy(iRxPtr.Left(Min(aDesc.MaxLength(), iRxPtr.Length())));	// the rest of the datagram is lost
 		if (aAddr)
-			{
-			TInetAddr from(NeoNetIp(iPeer), NeoNetPort(iPeer));
-			*aAddr = from;
-			}
+			*aAddr = FromEndpoint(iPeer);
 		}
 	iRxReady = EFalse;
 	StartRecv();
@@ -372,7 +424,7 @@ void CNeoSap::Done(CNeoOp::TKind aKind, TInt aResult)
 		conn->iId = aResult;
 		conn->iConnected = ETrue;
 		conn->iLocal = iLocal;
-		conn->iRemote = TInetAddr(NeoNetIp(iPeer), NeoNetPort(iPeer));
+		conn->iRemote = FromEndpoint(iPeer);
 		iSession->iNet.Accept(iId, iPeer, iAcceptOp->Status());		// the next one
 		iAcceptOp->Go();
 		conn->StartRecv();
@@ -449,36 +501,52 @@ CNeoResolver::~CNeoResolver()
 	iNet.Close();
 	}
 
+// The family asked for is the record's: KAfInet (A), KAfInet6 (AAAA), or none (P.I.P.S.: either, IPv4 first). Next()
+// after an IPv4 answer to "either" gives the IPv6 address when the cellular link holds one (AI_ADDRCONFIG's rule), so
+// getaddrinfo lists both; otherwise one answer is all.
 void CNeoResolver::GetByName(TNameRecord& aName)
 	{
 	iQuery = &aName;
 	iName.Copy(aName.iName.Left(iName.MaxLength()));
-	if (iName == iAnswered && TInetAddr::Cast(aName.iAddr).Address() == NeoNetIp(iIp))
-		{
-		iAnswered.Zero();										// Next() after the one answer: no more
-		iNotify->QueryComplete(KErrNotFound);
-		return;
-		}
 	TInt r = iNet.Handle() ? KErrNone : iNet.Connect();
+	TInt family;
+	TInetAddr ip6;
+	if (iName == iAnswered && iLast.CmpAddr(TInetAddr::Cast(aName.iAddr)))
+		{
+		iAnswered.Zero();										// Next()
+		if (r == KErrNone && !(iAnyFamily && iLast.Family() == KAfInet && CellIp6(iNet, ip6)))
+			r = KErrNotFound;
+		family = ENeoNetV6;
+		}
+	else
+		{
+		TUint want = aName.iAddr.Family();
+		family = want == KAfInet6 ? ENeoNetV6 : want == KAfInet ? ENeoNetV4 : ENeoNetAny;
+		iAnyFamily = family == ENeoNetAny;
+		}
 	if (r != KErrNone)
 		{
 		iNotify->QueryComplete(r);
 		return;
 		}
-	iIp.Zero();
-	iNet.Resolve(iName, iIp, iOp->Status());
+	iAddr.Zero();
+	iNet.Resolve(iName, iAddr, family, iOp->Status());
 	iOp->Go();
 	}
 
+// a 1.2 NEONET answers {family, address[16]}, a 1.1 one 4 bytes of IPv4
 void CNeoResolver::Resolved(TInt aResult)
 	{
-	if (aResult == KErrNone && iIp.Length() == 4)
+	TUint family = iAddr.Length() == 4 ? ENeoNetV4 : iAddr.Length() == KNeoNetAddrSize ? iAddr[0] : ENeoNetAny;
+	if (aResult == KErrNone && (family == ENeoNetV4 || family == ENeoNetV6))
 		{
-		TInetAddr a(NeoNetIp(iIp), 0);
-		iQuery->iAddr = a;
+		iLast = InetAddr(family, iAddr.Ptr() + (iAddr.Length() == 4 ? 0 : 1), 0);
+		iQuery->iAddr = iLast;
 		iAnswered = iName;
 		}
-	iNotify->QueryComplete(aResult == KErrNone && iIp.Length() != 4 ? KErrNotFound : aResult);
+	else if (aResult == KErrNone)
+		aResult = KErrNotFound;
+	iNotify->QueryComplete(aResult);
 	}
 
 void CNeoResolver::GetByAddress(TNameRecord& /*aName*/)

@@ -82,6 +82,8 @@ C_EXTRA=""
 [ ! -f emitter/rust_cdrive.args ] || C_EXTRA=$(cat emitter/rust_cdrive.args)
 [ ! -f emitter/sis_cdrive.args ] || C_EXTRA="$C_EXTRA $(cat emitter/sis_cdrive.args)"
 # shellcheck disable=SC2086
-step c-drive python3 tools/mkfat.py out/c_drive.img \
+# 96 MB (C_DRIVE_SIZE): NEOWEBE alone is 68 MB since the browser's WB7/WB8 (media, Intl); FAT16 with 2 KB clusters
+# holds up to ~127 MB
+step c-drive python3 tools/mkfat.py out/c_drive.img --size "${C_DRIVE_SIZE:-0x6000000}" \
 	"Resource/Fonts/ceurope.gdr=src/oss.FCL.sf.os.graphics/graphicstest/uibench/data/CEUROPE.GDR" $C_EXTRA
 echo "done: .ekern-build/rombuild.args out/c_drive.img out/e32-hashes.txt (then: neo kernel qemu|bonito)"

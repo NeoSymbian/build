@@ -334,6 +334,13 @@ def packages(exes: list, meta_path: str = NPK_META, out: str = NPK_DIR, image=No
             meta = tomllib.load(fh)
     os.makedirs(out)
     members = {k: [e for e in exes if e[9] == k] for k in keys}
+    for k in keys:
+        # a package of several EXEs names its own in npk.toml (`exe =`): its UID and launcher; else the first line's
+        own = str(meta.get(k, {}).get("exe", "")).upper()
+        if own:
+            if own not in (e[0] for e in members[k]):
+                sys.exit(f"{meta_path}: [{k}] exe = {own!r}: no such npk={k} line in exes.txt")
+            members[k].sort(key=lambda e: e[0] != own)
     lines = []
     for key in keys:
         m = meta.get(key)

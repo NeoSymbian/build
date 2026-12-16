@@ -81,6 +81,24 @@ with tempfile.TemporaryDirectory() as t:
         raise AssertionError("npk= without caps= accepted")
     except SystemExit as e:
         assert "needs caps=" in str(e), e
+# a package of two EXEs takes the one npk.toml names (exe =) as its UID and launcher, not the first exes.txt line
+with tempfile.TemporaryDirectory() as t:
+    for n in ("libget.a", "libstore.a", "storeget.exe", "neostore.exe"):
+        with open(os.path.join(t, n), "wb") as fh:
+            fh.write(n.encode())
+    R.RUST_DIR = t
+    exes_txt = os.path.join(t, "exes.txt")
+    with open(exes_txt, "w") as fh:
+        fh.write("STOREGET.EXE 0xE0009004 libget.a caps=AllFiles npk=store\n")
+        fh.write("NEOSTORE.EXE 0xE0009001 libstore.a caps=AllFiles npk=store\n")
+    meta = os.path.join(t, "npk.toml")
+    with open(meta, "w") as fh:
+        fh.write('[store]\nversion = "0.1.5"\ncode = 1\nname = "NeoStore"\nexe = "NEOSTORE.EXE"\n')
+    out = os.path.join(t, "npk")
+    R.packages(R.parse_manifest(exes_txt), meta, out, image=lambda n: os.path.join(t, n.lower()))
+    args = read(os.path.join(out, "store.args")).split("\n")
+    assert args[args.index("--uid") + 1] == "0xE0009001" and args[args.index("--app") + 1] == "NEOSTORE.EXE", args
+    assert os.path.exists(os.path.join(out, "e0009001.toml"))
 print("selftest ok: npk=")
 
 # tools/npk_stamp.py: the repo's code and build number into each package

@@ -2,7 +2,7 @@
 
 Builds every EXE listed in rust/exes.txt, one per line (blank lines and # comments ignored):
 
-    <NAME.EXE> <uid3> <lib.a> [glue.cpp] [drive=c] [stack=BYTES] [heap=BYTES] [libs=libc,libpthread,...] [caps=A,B]
+    <NAME.EXE> <uid3> <lib.a> [glue.cpp] [drive=c] [stack=BYTES] [heap=BYTES] [libs=libc,libpthread,...] [caps=A,B] [npk=KEY]
 
 <lib.a> is relative to rust/, built for ARMv8-A AArch32 softfp (e32-rs targets/armv8a-neosymbian-eabi.json, or its std
 twin armv8a-symbian-eabi.json; US4); `-` links no Rust at all (a C++-only test program that
@@ -19,14 +19,25 @@ both kernels take up to 1 MB: Syborg's multiple memory model refused more than 8
 libc, libpthread, libm: browser/wb2-std.md WB2); the glue then also sees P.I.P.S.'s headers (epoc32/include/stdapis).
 `heap=` sets the most the EXE's own heap may grow to (default 1 MB). A Rust EXE with std needs it: std's allocator is
 P.I.P.S.'s malloc on that heap (e32's chunk heap is off under std; docs browser/wb2-std.md, WB2c).
-`caps=` gives a drive=c EXE capabilities by name (e.g. NetworkServices for sockets); ROM EXEs get all of them anyway.
+`caps=` sets the EXE's capabilities by name (e.g. NetworkServices for sockets). A drive=c EXE runs with exactly these; a
+ROM EXE too when the list is not empty (rombuild and the ROFS keep a header's capabilities, kernel `build-userrom.sh`); a
+ROM EXE without caps= gets every capability, as before.
+`npk=KEY` makes the EXE part of the system package KEY (docs apps/store-system-apps.md, NS18): the first line with a key is
+its app, later ones ride along (STOREGET in `store`). For a key that rust/npk.toml describes (tools/npk_stamp.py writes it
+from an app repo's symbian/npk.toml and its git HEAD), this writes out/npk/: the ROM stub <uid>.toml (also put in the ROM
+as Z:\\private\\e0009002\\rom\\<uid>.toml, NEOINST's folder), a copy of each E32 image and <key>.args, the npk-pack
+arguments `neo npk` packs them with. A key rust/npk.toml leaves out gets neither (a plain ROM app).
 
 Run from repo root:  python3 emitter/build_rust_exe.py [manifest]
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -42,6 +53,9 @@ LD_SCRIPT = os.path.join(HERE, "efile.ld")
 RUST_DIR = os.path.join(REPO, "rust")
 ROM_ARGS = os.path.join(HERE, "rust_rom.args")
 CDRIVE_ARGS = os.path.join(HERE, "rust_cdrive.args")
+NPK_DIR = os.path.join(REPO, "out", "npk")  # copied back to the checkout's out/npk (build-in-container.sh)
+NPK_META = os.path.join(RUST_DIR, "npk.toml")
+NPK_KEY = re.compile(r"[a-z][a-z0-9_.-]{0,15}$")  # crates/npk's key rule (store)
 
 SRC = os.path.join(REPO, "src", "oss.FCL.sf.os.kernelhwsrv")
 UID2 = 0
@@ -116,7 +130,7 @@ def _weak_undefined(elf: str) -> set[str]:
     return {p[-1] for p in (line.split() for line in out.splitlines()) if len(p) >= 2 and p[-2] in ("w", "v")}
 
 
-# TCapability bit numbers (e32capability.h), for caps= of drive=c EXEs (ROM EXEs get every capability from rombuild)
+# TCapability bit numbers (e32capability.h), for caps=
 CAPABILITIES = (
     "TCB CommDD PowerMgmt MultimediaDD ReadDeviceData WriteDeviceData DRM TrustedUI ProtServ DiskAdmin NetworkControl "
     "AllFiles SwEvent NetworkServices LocalServices ReadUserData WriteUserData Location SurroundingsDD UserEnvironment"
@@ -136,7 +150,7 @@ def parse_caps(text: str) -> int:
 
 def parse_manifest(
     path: str,
-) -> list[tuple[str, int, str | None, str | None, str, int, list[str], int, int]]:
+) -> list[tuple[str, int, str | None, str | None, str, int, list[str], int, int, str | None]]:
     exes = []
     with open(path) as fh:
         lines = fh.read().splitlines()
@@ -154,9 +168,12 @@ def parse_manifest(
             caps = parse_caps(opts.pop("caps", ""))
         except ValueError as e:
             sys.exit(f"{path}:{n}: {e}")
+        npk = opts.pop("npk", None)
+        if npk is not None and (not NPK_KEY.match(npk) or drive != "z"):
+            sys.exit(f"{path}:{n}: npk={npk}: want a key of a-z, 0-9, '.', '_', '-' (1-16) on a ROM EXE")
         if len(f) < 3 or len(rest) > 1 or opts or drive not in ("z", "c") or heap < HEAP_MIN:
             sys.exit(
-                f"{path}:{n}: want <NAME.EXE> <uid3> <lib.a> [glue.cpp] [drive=c] [stack=BYTES] [heap=BYTES] [libs=a,b] [caps=A,B]"
+                f"{path}:{n}: want <NAME.EXE> <uid3> <lib.a> [glue.cpp] [drive=c] [stack=BYTES] [heap=BYTES] [libs=a,b] [caps=A,B] [npk=KEY]"
             )
         name, uid3 = f[0], int(f[1], 0)
         lib = None if f[2] == "-" else os.path.join(RUST_DIR, f[2])
@@ -168,7 +185,7 @@ def parse_manifest(
         glue = os.path.join(REPO, rest[0]) if rest else None
         if not (lib or glue):
             sys.exit(f"{path}:{n}: {name}: no Rust library (-) needs a glue file")
-        exes.append((name.upper(), uid3, lib, glue, drive, stack, libs, heap, caps))
+        exes.append((name.upper(), uid3, lib, glue, drive, stack, libs, heap, caps, npk))
     if len({e[1] for e in exes}) != len(exes):
         sys.exit(f"{path}: duplicate uid3")
     return exes
@@ -297,6 +314,77 @@ def data_lines(path: str) -> list[str]:
     return out
 
 
+def _q(text: str) -> str:
+    """A TOML basic string (crates/npk's q())."""
+    return json.dumps(text, ensure_ascii=False)
+
+
+def packages(exes: list, meta_path: str = NPK_META, out: str = NPK_DIR, image=None) -> list[str]:
+    """The npk= keys of exes.txt: ROM stubs + npk-pack arguments for those rust/npk.toml describes; their --data lines."""
+    image = image or (lambda n: os.path.join(HERE, n.split(".")[0].lower() + ".exe"))
+    keys = list(dict.fromkeys(e[9] for e in exes if e[9]))
+    shutil.rmtree(out, ignore_errors=True)  # no stale package from an earlier build
+    if not keys:
+        return []
+    meta = {}
+    if os.path.isfile(meta_path):
+        import tomllib  # Python 3.11+ (the build image has 3.13)
+
+        with open(meta_path, "rb") as fh:
+            meta = tomllib.load(fh)
+    os.makedirs(out)
+    members = {k: [e for e in exes if e[9] == k] for k in keys}
+    lines = []
+    for key in keys:
+        m = meta.get(key)
+        if m is None:
+            print(f"npk={key}: not in {meta_path}: a plain ROM app (no package, no ROM stub)")
+            continue
+        try:
+            code, version, name = int(m["code"]), str(m["version"]), str(m["name"])
+        except (KeyError, ValueError) as e:
+            sys.exit(f"{meta_path}: [{key}] wants code, version and name ({e})")
+        exe = members[key]
+        uid = exe[0][1]
+        caps = 0
+        for e in exe:
+            if not e[8]:
+                # shortcut: a ROM EXE without caps gets every capability (rombuild's header rule), so a package
+                # can't say "none"; give it an explicit list until an app really needs none
+                sys.exit(f"{e[0]}: npk={key} needs caps= (the capabilities its ROM copy and its updates run with)")
+            caps |= e[8]
+        args = ["--key", key, "--uid", f"0x{uid:08X}", "--version", version, "--code", str(code), "--name", name]
+        for opt in ("caption", "group", "vendor", "protocol"):
+            if opt in m:
+                args += [f"--{opt}", str(m[opt])]
+        if not m.get("hidden", False):
+            args += ["--app", exe[0][0]]
+        if m.get("resident", False):
+            args.append("--resident")
+        for req in m.get("requires", []):
+            if req not in members or req not in meta:
+                sys.exit(f"{meta_path}: [{key}] requires {req!r}: no npk={req} package in this ROM")
+            args += ["--requires", f"0x{members[req][0][1]:08X}:{int(meta[req]['code'])}"]
+        stub = [f"format = 1\nkey = {_q(key)}\nuid = 0x{uid:08X}\nversion = {_q(version)}\ncode = {code}"]
+        stub.append("caps = [" + ", ".join(_q(c) for i, c in enumerate(CAPABILITIES) if caps >> i & 1) + "]")
+        for e in exe:
+            local = e[0].lower()
+            shutil.copyfile(image(e[0]), os.path.join(out, local))
+            with open(image(e[0]), "rb") as fh:
+                digest = hashlib.sha256(fh.read()).hexdigest()
+            target = "Z:\\sys\\bin\\" + e[0]
+            stub.append(f"\n[[file]]\ntarget = {_q(target)}\nsha256 = {_q(digest)}")
+            args += ["--exe", f"{e[0]}={local}"]
+        stub_path = os.path.join(out, f"{uid:08x}.toml")
+        with open(stub_path, "w") as fh:
+            fh.write("\n".join(stub) + "\n")
+        with open(os.path.join(out, key + ".args"), "w") as fh:
+            fh.write("\n".join(args) + "\n")
+        lines.append(f"--data\nPrivate\\e0009002\\rom\\{uid:08x}.toml=out/npk/{uid:08x}.toml\n")
+        print(f"npk={key}: {name} {version} code {code}, {len(exe)} EXE(s), ROM stub {stub_path}")
+    return lines
+
+
 def main() -> int:
     manifest = sys.argv[1] if len(sys.argv) > 1 else os.path.join(RUST_DIR, "exes.txt")
     exes = parse_manifest(manifest)
@@ -307,7 +395,7 @@ def main() -> int:
     ]
     results = [  # build every EXE even when one fails its check
         build_one(name, uid3, lib, glue, runtime, stack, libs, heap, caps)
-        for name, uid3, lib, glue, _, stack, libs, heap, caps in exes
+        for name, uid3, lib, glue, _, stack, libs, heap, caps, _ in exes
     ]
     ok = all(results)
 
@@ -319,6 +407,7 @@ def main() -> int:
     with open(ROM_ARGS, "w") as fh:
         fh.writelines(f"--xip\nSys\\Bin\\{n}={img(n)}\n" for n in rom)
         fh.writelines(data_lines(os.path.join(RUST_DIR, "data.txt")))
+        fh.writelines(packages(exes) if ok else [])
     with open(CDRIVE_ARGS, "w") as fh:
         fh.writelines(f"Sys/Bin/{n}={img(n)}\n" for n in cdrive)
     print(f"{ROM_ARGS}: {len(rom)} EXEs in the ROM; {CDRIVE_ARGS}: {len(cdrive)} on C:")

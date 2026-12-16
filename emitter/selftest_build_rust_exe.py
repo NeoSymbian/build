@@ -13,3 +13,77 @@ try:
 except ValueError:
     pass
 print("selftest ok: caps=")
+
+# npk=: exes.txt lines -> ROM stubs, npk-pack arguments and --data lines (python3.11+: tomllib)
+import hashlib
+import os
+import sys
+import tempfile
+
+
+def read(path: str, mode: str = "r"):
+    with open(path, mode) as fh:
+        return fh.read()
+
+
+with tempfile.TemporaryDirectory() as t:
+    for lib in ("libclock.a", "libdtsrv.a"):
+        open(os.path.join(t, lib), "w").close()
+    R.RUST_DIR = t
+    exes_txt = os.path.join(t, "exes.txt")
+    with open(exes_txt, "w") as fh:
+        fh.write("NEOCLOCK.EXE 0xE0008001 libclock.a caps=ReadUserData,WriteUserData npk=clock\n")
+        fh.write("DTSRV.EXE 0xE0008003 libdtsrv.a caps=ReadUserData npk=dtsrv\n")
+        fh.write("NEOKIT.EXE 0xE0002006 libclock.a npk=kit\n")
+    exes = R.parse_manifest(exes_txt)
+    assert [e[9] for e in exes] == ["clock", "dtsrv", "kit"]
+    meta = os.path.join(t, "npk.toml")
+    with open(meta, "w") as fh:
+        fh.write('[clock]\nversion = "0.2.412"\ncode = 2612161530\nname = "Clock"\nresident = true\n')
+        fh.write('requires = ["dtsrv"]\n\n[dtsrv]\nversion = "0.2.412"\ncode = 2612161530\nname = "Clock service"\n')
+        fh.write("hidden = true\n")
+    for n in ("neoclock.exe", "dtsrv.exe"):
+        with open(os.path.join(t, n), "wb") as fh:
+            fh.write(n.encode())
+    out = os.path.join(t, "npk")
+    lines = R.packages(exes, meta, out, image=lambda n: os.path.join(t, n.lower()))
+    assert lines == ["--data\nPrivate\\e0009002\\rom\\e0008001.toml=out/npk/e0008001.toml\n",
+                     "--data\nPrivate\\e0009002\\rom\\e0008003.toml=out/npk/e0008003.toml\n"], lines
+    stub = read(os.path.join(out, "e0008001.toml"))
+    assert stub == (
+        'format = 1\nkey = "clock"\nuid = 0xE0008001\nversion = "0.2.412"\ncode = 2612161530\n'
+        'caps = ["ReadUserData", "WriteUserData"]\n\n[[file]]\ntarget = "Z:\\\\sys\\\\bin\\\\NEOCLOCK.EXE"\n'
+        f'sha256 = "{hashlib.sha256(b"neoclock.exe").hexdigest()}"\n'
+    ), stub
+    args = read(os.path.join(out, "clock.args")).split("\n")
+    assert args[:10] == ["--key", "clock", "--uid", "0xE0008001", "--version", "0.2.412", "--code",
+                         "2612161530", "--name", "Clock"], args
+    assert "--resident" in args and args[args.index("--app") + 1] == "NEOCLOCK.EXE"
+    assert args[args.index("--requires") + 1] == "0xE0008003:2612161530"
+    assert args[args.index("--exe") + 1] == "NEOCLOCK.EXE=neoclock.exe"
+    assert read(os.path.join(out, "neoclock.exe"), "rb") == b"neoclock.exe"
+    assert "--app" not in read(os.path.join(out, "dtsrv.args"))  # hidden: a service, no launcher
+    assert not os.path.exists(os.path.join(out, "kit.args"))  # not in npk.toml: a plain ROM app
+    # a package EXE must say its capabilities (a ROM EXE without any gets them all)
+    with open(meta, "a") as fh:
+        fh.write('\n[kit]\nversion = "1"\ncode = 1\nname = "Kit"\n')
+    try:
+        R.packages(exes, meta, out, image=lambda n: os.path.join(t, n.lower()))
+        raise AssertionError("npk= without caps= accepted")
+    except SystemExit as e:
+        assert "needs caps=" in str(e), e
+print("selftest ok: npk=")
+
+# tools/npk_stamp.py: the repo's code and build number into each package
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+import npk_stamp  # noqa: E402
+
+text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock", "resident": True, "requires": ["dtsrv"]}}, 2612161530, 412)
+assert text == '[clock]\nversion = "0.2.412"\nname = "Clock"\nresident = true\nrequires = ["dtsrv"]\ncode = 2612161530\n', text
+for bad in ({"clock": {"version": "0.2.1", "name": "Clock"}}, {"clock": {"version": "0.2"}}):
+    try:
+        npk_stamp.stamp(bad, 1, 1)
+        raise AssertionError(f"{bad} accepted")
+    except SystemExit:
+        pass
+print("selftest ok: npk_stamp")

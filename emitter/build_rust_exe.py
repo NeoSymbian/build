@@ -375,6 +375,13 @@ def packages(exes: list, meta_path: str = NPK_META, out: str = NPK_DIR, image=No
             target = "Z:\\sys\\bin\\" + e[0]
             stub.append(f"\n[[file]]\ntarget = {_q(target)}\nsha256 = {_q(digest)}")
             args += ["--exe", f"{e[0]}={local}"]
+        # the listing's icon (512x512, neo apps renders it) and its licence and source (neo publish's headers)
+        icon = os.path.join(RUST_DIR, "icons", key + ".png")
+        if os.path.isfile(icon):
+            shutil.copyfile(icon, os.path.join(out, key + ".icon.png"))
+            args += ["--icon", key + ".icon.png"]
+        with open(os.path.join(out, key + ".publish"), "w") as fh:
+            fh.write("".join(f"{k}={m[k]}\n" for k in ("licence", "source") if k in m))
         stub_path = os.path.join(out, f"{uid:08x}.toml")
         with open(stub_path, "w") as fh:
             fh.write("\n".join(stub) + "\n")

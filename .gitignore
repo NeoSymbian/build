@@ -26,3 +26,4 @@ __pycache__/
 /.sis-cache/
 /.sis-build/
 /emitter/avkon2.mif
+/.apps/

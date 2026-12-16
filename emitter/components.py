@@ -119,7 +119,7 @@ COMPONENTS = {
     "neocom": dict(mmp="oss.FCL.sf.os.kernelhwsrv/kerneltest/e32test/arm64/t_a64_serial.mmp"),
     "perfmon": dict(mmp="oss.FCL.sf.app.rndtools/perfmon/group/perfmon.mmp"),
     # --- the SIS registry for AppArc (docs apps/store.md "ST7 contracts"): SWI's SID checker (ECOM), which AppArc asks
-    # before it lists an app registered on E:, and the two client calls it makes, ours: they reach SISREGSRV.EXE
+    # before it lists an app registered on E:, and the two client calls it makes, ours: they reach SISREG.EXE
     # (NeoSymbian/store, rust/exes.txt); the 2010 client needs the SWI and certificate stack, not built here ---
     "sisregistryclient": dict(mmp=f"{SWI}/group/sisregistryclient.mmp", nosrc=True, flags=USIF,
                               extra=["toolchain/shims/sisregistryclient_neo.cpp"],

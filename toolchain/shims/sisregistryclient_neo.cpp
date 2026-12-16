@@ -5,7 +5,7 @@
 // AppArc lists an app registered on a drive that is neither the system drive nor the ROM (E:) only if the checker
 // finds its SID in the SIS registry. The 2010 client needs SWI's and the certificate stack (siscontroller, plan,
 // securitymanager, swtypereginfo, ...), none of it built here. These send the 2010 requests (server, version and
-// SIF opcodes as sisregistryclientserver.h) to SISREGSRV.EXE (NeoSymbian/store, docs apps/store.md "ST7 contracts"),
+// SIF opcodes as sisregistryclientserver.h) to SISREG.EXE (NeoSymbian/store, docs apps/store.md "ST7 contracts"),
 // which serves !SisRegistryServer from NEOINST's package records and is started here on demand, as the 2010 client
 // started SisRegistryServer.exe. Every other export is the loud unimplemented-export stub until store ST9.
 #include <e32std.h>
@@ -16,7 +16,7 @@ namespace Swi
 {
 
 _LIT(KSisRegistryName, "!SisRegistryServer");
-_LIT(KSisRegSrvExe, "sisregsrv.exe");
+_LIT(KSisRegSrvExe, "sisreg.exe");
 const TUid KSisRegSrvUid = {0xE0009003};
 // TSisRegistryMessages with SYMBIAN_UNIVERSAL_INSTALL_FRAMEWORK
 const TInt EIsSidPresent = 23;

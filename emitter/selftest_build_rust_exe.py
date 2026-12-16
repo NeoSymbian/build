@@ -40,11 +40,15 @@ with tempfile.TemporaryDirectory() as t:
     meta = os.path.join(t, "npk.toml")
     with open(meta, "w") as fh:
         fh.write('[clock]\nversion = "0.2.412"\ncode = 2612161530\nname = "Clock"\nresident = true\n')
+        fh.write('licence = "Apache-2.0"\nsource = "https://github.com/NeoSymbian/datetime/tree/' + "a" * 40 + '"\n')
         fh.write('requires = ["dtsrv"]\n\n[dtsrv]\nversion = "0.2.412"\ncode = 2612161530\nname = "Clock service"\n')
         fh.write("hidden = true\n")
     for n in ("neoclock.exe", "dtsrv.exe"):
         with open(os.path.join(t, n), "wb") as fh:
             fh.write(n.encode())
+    os.makedirs(os.path.join(t, "icons"))
+    with open(os.path.join(t, "icons", "clock.png"), "wb") as fh:
+        fh.write(b"png")
     out = os.path.join(t, "npk")
     lines = R.packages(exes, meta, out, image=lambda n: os.path.join(t, n.lower()))
     assert lines == ["--data\nPrivate\\e0009002\\rom\\e0008001.toml=out/npk/e0008001.toml\n",
@@ -62,6 +66,11 @@ with tempfile.TemporaryDirectory() as t:
     assert args[args.index("--requires") + 1] == "0xE0008003:2612161530"
     assert args[args.index("--exe") + 1] == "NEOCLOCK.EXE=neoclock.exe"
     assert read(os.path.join(out, "neoclock.exe"), "rb") == b"neoclock.exe"
+    # the listing's icon and its licence and source (neo publish's headers); dtsrv has none of them
+    assert args[args.index("--icon") + 1] == "clock.icon.png" and read(os.path.join(out, "clock.icon.png"), "rb") == b"png"
+    assert read(os.path.join(out, "clock.publish")) == (
+        "licence=Apache-2.0\nsource=https://github.com/NeoSymbian/datetime/tree/" + "a" * 40 + "\n")
+    assert "--icon" not in read(os.path.join(out, "dtsrv.args")) and read(os.path.join(out, "dtsrv.publish")) == ""
     assert "--app" not in read(os.path.join(out, "dtsrv.args"))  # hidden: a service, no launcher
     assert not os.path.exists(os.path.join(out, "kit.args"))  # not in npk.toml: a plain ROM app
     # a package EXE must say its capabilities (a ROM EXE without any gets them all)
@@ -80,6 +89,8 @@ import npk_stamp  # noqa: E402
 
 text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock", "resident": True, "requires": ["dtsrv"]}}, 2612161530, 412)
 assert text == '[clock]\nversion = "0.2.412"\nname = "Clock"\nresident = true\nrequires = ["dtsrv"]\ncode = 2612161530\n', text
+text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock"}}, 1, 2, "GPL-3.0-only", "https://github.com/NeoSymbian/x/tree/b")
+assert text.endswith('code = 1\nlicence = "GPL-3.0-only"\nsource = "https://github.com/NeoSymbian/x/tree/b"\n'), text
 for bad in ({"clock": {"version": "0.2.1", "name": "Clock"}}, {"clock": {"version": "0.2"}}):
     try:
         npk_stamp.stamp(bad, 1, 1)

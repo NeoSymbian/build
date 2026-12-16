@@ -12,6 +12,8 @@
 #   neo name                     a new build name (date + an invented animal) for NAME=   (tools/buildname.py)
 #   neo diff NAME1 NAME2         what changed between two named builds (releases/NAME.txt), per repo
 #   neo flash [BOARD]            fastboot-boot the board's image (RAM only) and keep its console log (phone.py)
+#   neo apps                     the Rust apps from their repos' main into rust/ (exes.txt, staticlibs, npk.toml, icons/)
+#                                (tools/apps.sh; NEOUI_REF=… per repo, APPS="neoui phone" for some, STORE_SRC=a store git repo)
 #   neo npk                      the last `neo rom`'s system packages (exes.txt npk=) as signed .npk files in out/npk/
 #                                (NPK_KEY = the signing seed file, 64 hex; NPK_PACK = the store's npk-pack, default on PATH)
 #   neo publish                  upload out/npk/*.npk to NeoStore's Dev channel, signed by NPK_KEY (STORE= the server)
@@ -70,6 +72,11 @@ qemu)    what=${2:-ekern}; BOARD=qemu OUT=/kernel/out/$what-qemu
 flash)   BOARD=${1:-bonito}
 	exec python3 -I "$KERNEL/baseport/arm64/tools/phone.py" run "$KERNEL/out/ekern-$BOARD/boot.img" \
 		--log "$KERNEL/out/ekern-$BOARD/phone.log" --secs "${SECS:-30}" --product "$BOARD" ${STAY:+--stay} ;;
+apps)    user=""; [ "$(uname -s)" = Linux ] && user="--user $(id -u):$(id -g)"
+	env=""; for v in $(env | grep -oE '^(APPS|[A-Z]+_REF)=' | tr -d =); do env="$env -e $v"; done	# docker takes their values
+	src=""; [ -z "${STORE_SRC:-}" ] || { s=$(cd "$STORE_SRC" && pwd); src="-v $s:$s:ro -e STORE_SRC=$s"; }
+	# shellcheck disable=SC2086
+	docker run --rm $user $env $src -v "$HERE:$HERE" -v "$VOLUME:/vol:ro" "$BUILD_IMAGE" sh "$HERE/tools/apps.sh" ;;
 npk)     key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && pwd)/$(basename "$NPK_KEY")
 	cd "$HERE/out/npk" 2>/dev/null && ls ./*.args >/dev/null 2>&1 || { echo "neo npk: no out/npk/*.args (no npk= line with a rust/npk.toml entry in the last neo rom)" >&2; exit 1; }
 	for a in ./*.args; do
@@ -84,12 +91,19 @@ publish) key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && 
 	# the system developer's builds go to Dev, approved at once; the owner promotes them to Stable in the console (ST14)
 	store=${STORE:-https://store.neosymbian.org}
 	cd "$HERE/out/npk" 2>/dev/null && ls ./*.npk >/dev/null 2>&1 || { echo "neo publish: no out/npk/*.npk (neo npk first)" >&2; exit 1; }
+	failed=""
 	for f in ./*.npk; do
+		k=${f#./}; k=${k%-*}	# <key>-<code>.npk
+		lic=$(sed -n 's/^licence=//p' "$k.publish" 2>/dev/null); src=$(sed -n 's/^source=//p' "$k.publish" 2>/dev/null)
 		h=$("${NPK_PACK:-npk-pack}" sign-upload "$f" --channel dev --seed "$key")
-		printf '%s: ' "${f#./}"
-		curl -sS --fail-with-body --data-binary @"$f" -H "Content-Type: application/octet-stream" -H "X-Neo-Upload: $h" \
-			"$store/v1/dev/releases?channel=dev" || { echo; echo "neo publish: $f refused" >&2; exit 1; }
-		echo
-	done ;;
-*)       sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
+		# one line per package: the key, then the server's answer (version, code, approved | the error)
+		if r=$(curl -sS --fail-with-body --data-binary @"$f" -H "Content-Type: application/octet-stream" -H "X-Neo-Upload: $h" \
+			${lic:+-H "X-Neo-Licence: $lic"} ${src:+-H "X-Neo-Source: $src"} "$store/v1/dev/releases?channel=dev"); then
+			echo "$k $r"
+		else
+			echo "$k REFUSED $r"; failed="$failed $k"
+		fi
+	done
+	[ -z "$failed" ] || { echo "neo publish: refused:$failed" >&2; exit 1; } ;;
+*)       sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
 esac

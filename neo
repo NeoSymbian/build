@@ -93,7 +93,10 @@ publish) key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && 
 	cd "$HERE/out/npk" 2>/dev/null && ls ./*.npk >/dev/null 2>&1 || { echo "neo publish: no out/npk/*.npk (neo npk first)" >&2; exit 1; }
 	failed=""
 	for f in ./*.npk; do
-		k=${f#./}; k=${k%-*}	# <key>-<code>.npk
+		k=${f#./}; k=${k%-*}; code=${f#./"$k"-}; code=${code%.npk}	# <key>-<code>.npk
+		# builds aren't byte-for-byte reproducible: a code the store already has (or passed) is skipped, not re-sent
+		have=$(curl -sS "$store/v1/apps/$k?channel=dev" 2>/dev/null | grep -o '"code":[0-9]*' | cut -d: -f2 | sort -n | tail -1)
+		if [ -n "$have" ] && [ "$code" -le "$have" ]; then echo "$k unchanged ($code; the store has $have)"; continue; fi
 		lic=$(sed -n 's/^licence=//p' "$k.publish" 2>/dev/null); src=$(sed -n 's/^source=//p' "$k.publish" 2>/dev/null)
 		h=$("${NPK_PACK:-npk-pack}" sign-upload "$f" --channel dev --seed "$key")
 		# one line per package: the key, then the server's answer (version, code, approved | the error)

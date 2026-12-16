@@ -5,7 +5,7 @@
     python3 tools/npk_stamp.py ../phone/symbian/npk.toml >> rust/npk.toml
 
 Reads the app repo's npk.toml (one table per package key: version = "MAJOR.MINOR", name, [caption, group, vendor,
-protocol, hidden, resident, requires]) and prints it with each package's `code` (the repo's HEAD commit time in UTC,
+protocol, hidden, resident, requires, licence, exe]) and prints it with each package's `code` (the repo's HEAD commit time in UTC,
 YYMMDDHHMM: it only grows along main, and a ROM and an .npk built from one commit get the same code) and its version
 completed with the repo's commit count as the build number (the store takes major.minor.build, build at most 32767),
 plus the package's `licence` (its own `licence =`, else the npk.toml's SPDX line) and `source` (the repo on GitHub at HEAD) for its listing (ST16).

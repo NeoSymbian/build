@@ -11,15 +11,18 @@ VOL=${VOL:-/vol}
 NIGHTLY=$(sed -n 's/^NIGHTLY=\([^[:space:]]*\).*/\1/p' "$SRC/tools/neosymbian-toolchain.sh")
 
 # the toolchain: NeoSymbian/rust's library/ over the nightly's (its vendored crates and .cargo config kept)
-if ! rustup run neosymbian rustc -V >/dev/null 2>&1 || [ ! -d "$WORK/rust" ]; then
+LIB=$WORK/neosymbian-toolchain/lib/rustlib/src/rust/library
+if ! rustup run neosymbian rustc -V >/dev/null 2>&1 || [ ! -d "$WORK/rust" ] || [ ! -d "$LIB/backtrace/src" ]; then
 	rustup -q toolchain install "$NIGHTLY" --profile minimal --component rust-src
 	rm -rf "$WORK/rust" "$WORK/neosymbian-toolchain"
 	git clone -q --depth 1 --filter=blob:none --sparse --branch neosymbian https://github.com/NeoSymbian/rust.git "$WORK/rust"
 	git -C "$WORK/rust" sparse-checkout set library
 	cp -R "$(rustup run "$NIGHTLY" rustc --print sysroot)/." "$WORK/neosymbian-toolchain/"
-	LIB=$WORK/neosymbian-toolchain/lib/rustlib/src/rust/library
 	find "$LIB" -mindepth 1 -maxdepth 1 ! -name vendor ! -name .cargo ! -name Cargo.lock -exec rm -rf {} +
 	cp -R "$WORK/rust/library/." "$LIB/"
+	# backtrace is a submodule the sparse clone leaves empty: the nightly's copy (browser's neosymbian-toolchain.sh)
+	rm -rf "$LIB/backtrace"
+	cp -R "$(rustup run "$NIGHTLY" rustc --print sysroot)/lib/rustlib/src/rust/library/backtrace" "$LIB/backtrace"
 	rustup toolchain link neosymbian "$WORK/neosymbian-toolchain"
 fi
 

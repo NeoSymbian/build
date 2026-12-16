@@ -14,6 +14,7 @@
 #   neo flash [BOARD]            fastboot-boot the board's image (RAM only) and keep its console log (phone.py)
 #   neo npk                      the last `neo rom`'s system packages (exes.txt npk=) as signed .npk files in out/npk/
 #                                (NPK_KEY = the signing seed file, 64 hex; NPK_PACK = the store's npk-pack, default on PATH)
+#   neo publish                  upload out/npk/*.npk to NeoStore's Dev channel, signed by NPK_KEY (STORE= the server)
 #
 # BOARD = a baseport/arm64/<BOARD>_variant in the kernel tree (qemu = default, bonito, sargo, fajita). KERNEL = the kernel checkout
 # (default: ../kernel beside this repo). Passed into the image when set: DTB (a file; bonito also takes BONITO_DTB),
@@ -79,5 +80,16 @@ npk)     key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && 
 		cmp -s "$k.rom.toml" "$uid.toml" || { echo "neo npk: $k: out/npk/$uid.toml (the ROM's stub) differs from npk-pack's" >&2; exit 1; }
 	done
 	ls -l ./*.npk ;;
-*)       sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
+publish) key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && pwd)/$(basename "$NPK_KEY")
+	# the system developer's builds go to Dev, approved at once; the owner promotes them to Stable in the console (ST14)
+	store=${STORE:-https://store.neosymbian.org}
+	cd "$HERE/out/npk" 2>/dev/null && ls ./*.npk >/dev/null 2>&1 || { echo "neo publish: no out/npk/*.npk (neo npk first)" >&2; exit 1; }
+	for f in ./*.npk; do
+		h=$("${NPK_PACK:-npk-pack}" sign-upload "$f" --channel dev --seed "$key")
+		printf '%s: ' "${f#./}"
+		curl -sS --fail-with-body --data-binary @"$f" -H "Content-Type: application/octet-stream" -H "X-Neo-Upload: $h" \
+			"$store/v1/dev/releases?channel=dev" || { echo; echo "neo publish: $f refused" >&2; exit 1; }
+		echo
+	done ;;
+*)       sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
 esac

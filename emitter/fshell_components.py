@@ -29,6 +29,10 @@ COMPONENTS = {
                    rom_data=[f'resource\\cif\\fshell\\hash.cif=src/{F}/commands/hash/hash.cif']),
     'fshbase64': dict(mmp=f'{F}/commands/base64/base64.mmp', rom='base64.exe',
                      rom_data=[f'resource\\cif\\fshell\\base64.cif=src/{F}/commands/base64/base64.cif']),
+    # the SIS registry's old client (docs apps/store.md ST9): `swi list`, `swi -u <uid>`; no Java, and installs go
+    # through NEOINST (the launcher it would make for them is the unimplemented stub)
+    'fshswi': dict(mmp=f'{F}/commands/swi/swi.mmp', rom='swi.exe', defs=['SYMBIAN_JAVA_NOT_INCLUDED'],
+                   rom_data=[f'resource\\cif\\fshell\\swi.cif=src/{F}/commands/swi/swi.cif']),
 }
 
 # every builtin's command description (.cif): fshell needs it to run the builtin (export, var, ... fail without)

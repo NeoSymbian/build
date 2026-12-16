@@ -9,6 +9,12 @@
 namespace Usif
 	{
 	typedef TInt TComponentId;
+	// a component's SCOMO state (the writable registry's SetComponentStateL; ST9 serves reads only)
+	enum TScomoState
+		{
+		EDeactivated = 0,
+		EActivated = 1
+		};
 	}
 
 #endif

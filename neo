@@ -12,6 +12,8 @@
 #   neo name                     a new build name (date + an invented animal) for NAME=   (tools/buildname.py)
 #   neo diff NAME1 NAME2         what changed between two named builds (releases/NAME.txt), per repo
 #   neo flash [BOARD]            fastboot-boot the board's image (RAM only) and keep its console log (phone.py)
+#   neo npk                      the last `neo rom`'s system packages (exes.txt npk=) as signed .npk files in out/npk/
+#                                (NPK_KEY = the signing seed file, 64 hex; NPK_PACK = the store's npk-pack, default on PATH)
 #
 # BOARD = a baseport/arm64/<BOARD>_variant in the kernel tree (qemu = default, bonito, sargo, fajita). KERNEL = the kernel checkout
 # (default: ../kernel beside this repo). Passed into the image when set: DTB (a file; bonito also takes BONITO_DTB),
@@ -67,5 +69,15 @@ qemu)    what=${2:-ekern}; BOARD=qemu OUT=/kernel/out/$what-qemu
 flash)   BOARD=${1:-bonito}
 	exec python3 -I "$KERNEL/baseport/arm64/tools/phone.py" run "$KERNEL/out/ekern-$BOARD/boot.img" \
 		--log "$KERNEL/out/ekern-$BOARD/phone.log" --secs "${SECS:-30}" --product "$BOARD" ${STAY:+--stay} ;;
-*)       sed -n '3,17p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
+npk)     key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && pwd)/$(basename "$NPK_KEY")
+	cd "$HERE/out/npk" 2>/dev/null && ls ./*.args >/dev/null 2>&1 || { echo "neo npk: no out/npk/*.args (no npk= line with a rust/npk.toml entry in the last neo rom)" >&2; exit 1; }
+	for a in ./*.args; do
+		set --; while IFS= read -r x; do set -- "$@" "$x"; done < "$a"
+		"${NPK_PACK:-npk-pack}" "$@" --seed "$key" --out .
+		# the stub the ROM holds (build_rust_exe.py) must say what npk-pack says
+		k=$(basename "$a" .args); uid=$(sed -n 's/^uid = 0x//p' "$k.rom.toml" | tr 'A-F' 'a-f')
+		cmp -s "$k.rom.toml" "$uid.toml" || { echo "neo npk: $k: out/npk/$uid.toml (the ROM's stub) differs from npk-pack's" >&2; exit 1; }
+	done
+	ls -l ./*.npk ;;
+*)       sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'; [ "$cmd" = help ] ;;
 esac

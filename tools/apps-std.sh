@@ -35,7 +35,8 @@ for d in oss.FCL.sf.os.ossrv/genericopenlibs/openenvcore/libc/eabi/libcu.def \
 	oss.FCL.sf.os.kernelhwsrv/kernel/eka/eabi/euseru.def; do
 	cp "$VOL/src/$d" "$SDK/epoc32/def/"
 done
-NEOSYMBIAN_SDK=$SDK sh "$SRC/tools/symbian-sdk.sh" >/dev/null
+export NEOSYMBIAN_SDK=$SDK	# symbian-sdk.sh and the build scripts (symbian_cc::sdk_bin) find it here
+sh "$SRC/tools/symbian-sdk.sh" >/dev/null
 export PATH=$SDK/bin:$PATH
 
 # aws-lc-sys wants CMake; the image has none

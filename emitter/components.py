@@ -35,7 +35,10 @@ OSSRV = "oss.FCL.sf.os.ossrv"
 PDATA = "oss.FCL.sf.os.persistentdata"
 TXT = "oss.FCL.sf.os.textandloc"
 CUI = "oss.FCL.sf.mw.classicui"
+SWI = "oss.FCL.sf.mw.appinstall/installationservices/swi"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# <usif/usifcommon.h>, which SWI's headers include under SYMBIAN_UNIVERSAL_INSTALL_FRAMEWORK and the release lacks
+USIF = ["-idirafter", os.path.join(REPO, "toolchain", "shims", "usif")]
 
 BUILTIN = {
     "euser": ("euser.dll", __import__("build_euser_dll").DEF_PATH),
@@ -115,6 +118,13 @@ COMPONENTS = {
     # NeoSymbian: the debug serial port test (NeoSymbian/kernel T5; tools/test-serial-qemu.py runs it)
     "neocom": dict(mmp="oss.FCL.sf.os.kernelhwsrv/kerneltest/e32test/arm64/t_a64_serial.mmp"),
     "perfmon": dict(mmp="oss.FCL.sf.app.rndtools/perfmon/group/perfmon.mmp"),
+    # --- the SIS registry for AppArc (docs apps/store.md "ST7 contracts"): SWI's SID checker (ECOM), which AppArc asks
+    # before it lists an app registered on E:, and the two client calls it makes, ours: they reach SISREGSRV.EXE
+    # (NeoSymbian/store, rust/exes.txt); the 2010 client needs the SWI and certificate stack, not built here ---
+    "sisregistryclient": dict(mmp=f"{SWI}/group/sisregistryclient.mmp", nosrc=True, flags=USIF,
+                              extra=["toolchain/shims/sisregistryclient_neo.cpp"],
+                              **{"def": f"{SWI}/eabi/sisregistryclient_v2U.def"}),
+    "swisidchecker": dict(mmp=f"{SWI}/group/swisidchecker.mmp", flags=USIF),
     # --- the 3-DLL locale (SYMBIAN_DISTINCT_LOCALE_MODEL): from uiresources master (BRANCH_RCL_3 has no loce32) ---
     "elocl_language_en_gb": dict(
         mmp="oss.FCL.sf.mw.uiresources@master/locales/loce32/language/group/elocl_language_en_gb.mmp", rom="elocl_lan.001"),

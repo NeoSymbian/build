@@ -91,6 +91,9 @@ text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock", "resident":
 assert text == '[clock]\nversion = "0.2.412"\nname = "Clock"\nresident = true\nrequires = ["dtsrv"]\ncode = 2612161530\n', text
 text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock"}}, 1, 2, "GPL-3.0-only", "https://github.com/NeoSymbian/x/tree/b")
 assert text.endswith('code = 1\nlicence = "GPL-3.0-only"\nsource = "https://github.com/NeoSymbian/x/tree/b"\n'), text
+# a package's own licence beats the file's SPDX line (Clock links Slint: GPL, though datetime's npk.toml is Apache)
+text = npk_stamp.stamp({"clock": {"version": "0.2", "name": "Clock", "licence": "GPL-3.0-only"}}, 1, 2, "Apache-2.0", None)
+assert 'licence = "GPL-3.0-only"' in text and "Apache" not in text, text
 for bad in ({"clock": {"version": "0.2.1", "name": "Clock"}}, {"clock": {"version": "0.2"}}):
     try:
         npk_stamp.stamp(bad, 1, 1)

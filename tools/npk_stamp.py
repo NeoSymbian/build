@@ -8,7 +8,7 @@ Reads the app repo's npk.toml (one table per package key: version = "MAJOR.MINOR
 protocol, hidden, resident, requires]) and prints it with each package's `code` (the repo's HEAD commit time in UTC,
 YYMMDDHHMM: it only grows along main, and a ROM and an .npk built from one commit get the same code) and its version
 completed with the repo's commit count as the build number (the store takes major.minor.build, build at most 32767),
-plus the package's `licence` (the npk.toml's SPDX line) and `source` (the repo on GitHub at HEAD) for its listing (ST16).
+plus the package's `licence` (its own `licence =`, else the npk.toml's SPDX line) and `source` (the repo on GitHub at HEAD) for its listing (ST16).
 emitter/build_rust_exe.py reads the result for the exes.txt lines with npk=KEY.
 """
 
@@ -50,7 +50,7 @@ def stamp(meta: dict, code: int, build: int, licence: str | None = None, source:
             raise SystemExit(f"npk_stamp: {build} commits: past the store's build numbers, raise MINOR and count from a tag")
         pkg = dict(pkg, version=f"{pkg['version']}.{build}", code=code)
         if licence:
-            pkg["licence"] = licence
+            pkg.setdefault("licence", licence)  # a package's own licence wins: the file's SPDX line is the file's
         if source:
             pkg["source"] = source
         out.append(

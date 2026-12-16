@@ -18,7 +18,7 @@ mkdir -p "$WORK/src" "$HOME" "$RUST/icons"
 
 [ -x "$CARGO_HOME/bin/rustup" ] || curl -fsSL https://sh.rustup.rs | sh -s -- -y -q --no-modify-path --default-toolchain none
 [ -x "$CARGO_HOME/bin/resvg" ] || cargo +stable install -q --locked resvg 2>/dev/null \
-	|| { rustup toolchain install -q stable --profile minimal && cargo +stable install -q --locked resvg; }
+	|| { rustup -q toolchain install stable --profile minimal && cargo +stable install -q --locked resvg; }
 
 clone() {	# clone REPO: $WORK/src/REPO at REPO_REF (default main), fresh each run
 	ref=$(eval "echo \${$(echo "$1" | tr a-z A-Z)_REF:-main}")
@@ -47,15 +47,15 @@ for repo in ${APPS:-neoui phone files datetime neoterm legacy browser store}; do
 	if [ "$repo" = store ]; then clone store "${STORE_SRC:-}"; else clone "$repo"; fi
 	src=$WORK/src/$repo
 	case $repo in
-	legacy)	(cd "$src/classic" && rustup toolchain install -q && cargo arm) && take "$src/classic" "$src/classic/$REL" \
+	legacy)	(cd "$src/classic" && rustup -q toolchain install && cargo arm) && take "$src/classic" "$src/classic/$REL" \
 			|| failed="$failed $repo" ;;
 	browser)
 		# NEOWEB (no_std, the browser's UI) and STOREGET (std: NeoStore's HTTPS, in the store package)
-		(cd "$src/symbian" && rustup toolchain install -q && cargo arm -p neoweb) && take "$src/symbian" "$src/symbian/$REL" '^NEOWEB\.EXE' \
+		(cd "$src/symbian" && rustup -q toolchain install && cargo arm -p neoweb) && take "$src/symbian" "$src/symbian/$REL" '^NEOWEB\.EXE' \
 			|| failed="$failed browser"
 		sh "$HERE/tools/apps-std.sh" "$src" && take "$src/std" "$src/std/target/armv8a-symbian-eabi/release" '^STOREGET\.EXE' \
 			|| failed="$failed storeget" ;;
-	*)	(cd "$src/symbian" && rustup toolchain install -q && cargo arm --workspace) && take "$src/symbian" "$src/symbian/$REL" \
+	*)	(cd "$src/symbian" && rustup -q toolchain install && cargo arm --workspace) && take "$src/symbian" "$src/symbian/$REL" \
 			|| failed="$failed $repo" ;;
 	esac
 	echo "   $(( $(date +%s) - start )) s"

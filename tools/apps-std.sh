@@ -12,7 +12,7 @@ NIGHTLY=$(sed -n 's/^NIGHTLY=\([^[:space:]]*\).*/\1/p' "$SRC/tools/neosymbian-to
 
 # the toolchain: NeoSymbian/rust's library/ over the nightly's (its vendored crates and .cargo config kept)
 if ! rustup run neosymbian rustc -V >/dev/null 2>&1 || [ ! -d "$WORK/rust" ]; then
-	rustup toolchain install -q "$NIGHTLY" --profile minimal --component rust-src
+	rustup -q toolchain install "$NIGHTLY" --profile minimal --component rust-src
 	rm -rf "$WORK/rust" "$WORK/neosymbian-toolchain"
 	git clone -q --depth 1 --filter=blob:none --sparse --branch neosymbian https://github.com/NeoSymbian/rust.git "$WORK/rust"
 	git -C "$WORK/rust" sparse-checkout set library

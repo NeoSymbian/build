@@ -1,4 +1,4 @@
-# package<TAB>commit -- the NeoSymbian forks of the SymbianSource packages the minigui build needs, at the commits it is pinned to
+# package<TAB>commit -- the NeoSymbian forks of the SymbianSource packages the minigui build needs, at the commits it is pinned to; mesa = NeoSymbian/mesa for `neo apps` (GL EXEs)
 # (<package>@<tag>: a second checkout of the same fork at another commit, in src/<package>@<tag>)
 oss.FCL.sf.os.deviceplatformrelease	b7c838933e1ac74d3873b8722538aba029479ab2
 oss.FCL.sf.os.kernelhwsrv	246930e100a37a2f1352cede1497b4b7b7d5009c
@@ -38,3 +38,4 @@ oss.FCL.sf.mw.phonesrv	44089abe398e782d843559f79784c9b6b2c3f271
 oss.FCL.sf.mw.usbservices	ea7d525c670f4cca267f70a29b3dfa47da0e9130
 oss.FCL.sf.os.fshell	694a18c20872428b6ca4a22d9e74fa49c058319e
 legacy	40c9d9e27f89a737f4d65007ea018eb90613696e
+mesa	88e8859a8c6fbaea5c94fd3f44248e7081c3a5a0

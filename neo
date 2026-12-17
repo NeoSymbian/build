@@ -12,7 +12,8 @@
 #   neo name                     a new build name (date + an invented animal) for NAME=   (tools/buildname.py)
 #   neo diff NAME1 NAME2         what changed between two named builds (releases/NAME.txt), per repo
 #   neo flash [BOARD]            fastboot-boot the board's image (RAM only) and keep its console log (phone.py)
-#   neo apps                     the Rust apps from their repos' main into rust/ (exes.txt, staticlibs, npk.toml, icons/)
+#   neo apps                     the Rust apps from their repos' main into rust/ (exes.txt, staticlibs, npk.toml, icons/),
+#                                and Mesa's GL EXEs (NEOGL, NEOGLES) from src/mesa, pinned in sources.lock
 #                                (tools/apps.sh; NEOUI_REF=… per repo, APPS="neoui phone" for some, STORE_SRC=a store git repo)
 #   neo npk                      the last `neo rom`'s system packages (exes.txt npk=) as signed .npk files in out/npk/
 #                                (NPK_KEY = the signing seed file, 64 hex; NPK_PACK = the store's npk-pack, default on PATH)
@@ -76,7 +77,9 @@ apps)    user=""; [ "$(uname -s)" = Linux ] && user="--user $(id -u):$(id -g)"
 	env=""; for v in $(env | grep -oE '^(APPS|[A-Z]+_REF)=' | tr -d =); do env="$env -e $v"; done	# docker takes their values
 	src=""; [ -z "${STORE_SRC:-}" ] || { s=$(cd "$STORE_SRC" && pwd); src="-v $s:$s:ro -e STORE_SRC=$s"; }
 	# shellcheck disable=SC2086
-	docker run --rm $user $env $src -v "$HERE:$HERE" -v "$VOLUME:/vol:ro" "$BUILD_IMAGE" sh "$HERE/tools/apps.sh" ;;
+	# the kernel tree for Mesa's neodrm (neo_gpu.h)
+	docker run --rm $user $env $src -v "$HERE:$HERE" -v "$VOLUME:/vol:ro" -v "$KERNEL:$KERNEL:ro" -e NEOSYMBIAN_KERNEL="$KERNEL" \
+		"$BUILD_IMAGE" sh "$HERE/tools/apps.sh" ;;
 npk)     key=$(cd "$(dirname "${NPK_KEY:?NPK_KEY=<the signing seed file>}")" && pwd)/$(basename "$NPK_KEY")
 	cd "$HERE/out/npk" 2>/dev/null && ls ./*.args >/dev/null 2>&1 || { echo "neo npk: no out/npk/*.args (no npk= line with a rust/npk.toml entry in the last neo rom)" >&2; exit 1; }
 	for a in ./*.args; do

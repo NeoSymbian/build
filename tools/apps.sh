@@ -6,7 +6,7 @@
 #
 #   <REPO>_REF=branch   build that branch instead of main (NEOUI_REF, PHONE_REF, ..., BROWSER_REF, STORE_REF)
 #   STORE_SRC=dir       clone the store from this git repo instead of GitHub (it is private until NS18 publishes it)
-#   APPS="neoui phone"  only these repos (default: all of them)
+#   APPS="neoui phone"  only these repos (default: all of them; mesa = NeoSymbian/mesa at its sources.lock pin, from src/mesa)
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$HERE/.apps
@@ -42,9 +42,13 @@ take() {	# take DIR TARGETDIR [REGEX]: the built staticlibs of DIR/exes.txt's li
 
 : > "$RUST/exes.txt"; : > "$RUST/npk.toml"; failed=""
 REL=target/armv8a-neosymbian-eabi/release
-for repo in ${APPS:-neoui phone files datetime neoterm legacy browser store}; do
+for repo in ${APPS:-neoui phone files datetime neoterm legacy browser store mesa}; do
 	start=$(date +%s)
-	if [ "$repo" = store ]; then clone store "${STORE_SRC:-}"; else clone "$repo"; fi
+	case $repo in
+	store)	clone store "${STORE_SRC:-}" ;;
+	mesa)	[ -d "$WORK/src/browser" ] || clone browser ;;	# mesa itself is pinned: src/mesa (sources.lock, neo fetch)
+	*)	clone "$repo" ;;
+	esac
 	src=$WORK/src/$repo
 	case $repo in
 	legacy)	(cd "$src/classic" && rustup -q toolchain install && cargo arm) && take "$src/classic" "$src/classic/$REL" \
@@ -55,6 +59,13 @@ for repo in ${APPS:-neoui phone files datetime neoterm legacy browser store}; do
 			|| failed="$failed browser"
 		sh "$HERE/tools/apps-std.sh" "$src" && take "$src/std" "$src/std/target/armv8a-symbian-eabi/release" '^STOREGET\.EXE' \
 			|| failed="$failed storeget" ;;
+	mesa)
+		# NEOGL and NEOGLES (docs hardware/gpu-mesa.md GL1, GL2): Mesa's freedreno + GLES as static archives, with the
+		# browser's C SDK and C++ runtime and the kernel's neo_gpu.h (neo mounts KERNEL)
+		[ -f "$HERE/src/mesa/neosymbian/build.sh" ] || { echo "   no src/mesa: neo fetch first"; failed="$failed mesa"; continue; }
+		(SRC=$WORK/src/browser; . "$HERE/tools/apps-sdk.sh"
+			NEOSYMBIAN_BROWSER=$SRC BUILDTYPE=minsize STRIP=1 JOBS=$(nproc) sh "$HERE/src/mesa/neosymbian/build.sh" "$WORK/mesa") \
+			&& take "$HERE/src/mesa/neosymbian" "$WORK/mesa/neosymbian" || failed="$failed mesa" ;;
 	*)	(cd "$src/symbian" && rustup -q toolchain install && cargo arm --workspace) && take "$src/symbian" "$src/symbian/$REL" \
 			|| failed="$failed $repo" ;;
 	esac

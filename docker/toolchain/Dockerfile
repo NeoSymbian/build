@@ -2,6 +2,7 @@
 # toolchain -- the NeoSymbian build image, for both halves of the system:
 #  - the AArch64 kernel (NeoSymbian/kernel, baseport/arm64/tools): aarch64 GCC 14 (-mabi=ilp32), QEMU (virt),
 #    Python with PIL and the DejaVu fonts (the phone console's font)
+#  - Mesa for the user side (`neo apps`, NeoSymbian/mesa neosymbian/build.sh): meson, ninja, mako, PyYAML, bison, flex
 #  - the 2010 user side, ARMv8-A AArch32 (this repo's build.sh): the Arm GNU Toolchain 14.2.rel1 (arm-none-eabi, checksum-
 #    verified; its binutils also assemble the kernel's AArch32 test program), host gcc/cpp, perl, python3, and the
 #    Symbian host tools rcomp, uidcrc, rofsbuild and readimage, built from source in the first stage
@@ -32,6 +33,7 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-in
         build-essential libc6:i386 libstdc++6:i386 \
         python3 python3-pil fonts-dejavu-core perl file xxd gzip zip ca-certificates curl xz-utils git \
         libglib2.0-0t64 libpixman-1-0 libfdt1 zlib1g \
+        meson ninja-build python3-mako python3-yaml python3-packaging bison flex pkgconf \
     && rm -rf /var/lib/apt/lists/*
 ARG ARM_GNU=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi
 ARG ARM_GNU_SHA256=62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823

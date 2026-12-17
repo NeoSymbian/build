@@ -8,6 +8,7 @@ mkdir -p /build
 mkdir -p /build/src /build/.stamp
 grep -v '^#' /work/sources.lock | while IFS="$(printf '	')" read -r pkg commit; do
 	[ -n "$pkg" ] || continue
+	[ "$pkg" != mesa ] || continue	# built by `neo apps` from src/mesa; nothing in the volume reads it (400 MB)
 	if [ "$(cat "/build/.stamp/$pkg" 2>/dev/null)" != "$commit" ]; then
 		echo "syncing src/$pkg into the build volume ..."
 		rm -rf "/build/src/$pkg"

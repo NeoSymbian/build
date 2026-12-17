@@ -26,21 +26,7 @@ if ! rustup run neosymbian rustc -V >/dev/null 2>&1 || [ ! -d "$WORK/rust" ] || 
 	rustup toolchain link neosymbian "$WORK/neosymbian-toolchain"
 fi
 
-# the SDK: the image's Arm GNU toolchain (the version symbian-sdk.sh fetches on a Mac) and the volume's headers
-SDK=$WORK/sdk
-mkdir -p "$SDK/epoc32/include" "$SDK/epoc32/def"
-[ -e "$SDK/arm-gnu" ] || ln -s /opt/arm-gnu "$SDK/arm-gnu"
-cp -R "$VOL/.epoc32/include/." "$SDK/epoc32/include/"
-cp "$VOL/toolchain/symbian_gcc_prefix.h" "$SDK/epoc32/include/"
-for d in oss.FCL.sf.os.ossrv/genericopenlibs/openenvcore/libc/eabi/libcu.def \
-	oss.FCL.sf.os.ossrv/genericopenlibs/openenvcore/libm/eabi/libmu.def \
-	oss.FCL.sf.os.ossrv/genericopenlibs/openenvcore/libpthread/eabi/libpthreadu.def \
-	oss.FCL.sf.os.kernelhwsrv/kernel/eka/eabi/euseru.def; do
-	cp "$VOL/src/$d" "$SDK/epoc32/def/"
-done
-export NEOSYMBIAN_SDK=$SDK	# symbian-sdk.sh and the build scripts (symbian_cc::sdk_bin) find it here
-sh "$SRC/tools/symbian-sdk.sh" >/dev/null
-export PATH=$SDK/bin:$PATH
+. "$(dirname "$0")/apps-sdk.sh"
 
 # aws-lc-sys wants CMake; the image has none
 if ! command -v cmake >/dev/null; then
